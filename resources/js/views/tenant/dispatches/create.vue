@@ -1829,8 +1829,8 @@ export default {
                 if (!this.form.transport_id) {
                     return this.$message.error('El vehículo es requerido')
                 }
-                this.form.driver = _.find(this.drivers, { 'id': this.form.driver_id });
-                this.form.transport = _.find(this.transports, { 'id': this.form.transport_id });
+                this.form.driver = _.head(this.selectedDrivers) || _.find(this.drivers, { 'id': this.form.driver_id });
+                this.form.transport = _.head(this.selectedTransports) || _.find(this.transports, { 'id': this.form.transport_id });
 
                 if (this.form.driver.identity_document_type_id === '' || _.isNull(this.form.driver.identity_document_type_id)) {
                     return this.$message.error('El tipo de documento del conductor es requerido')
@@ -1889,8 +1889,8 @@ export default {
                     if (!this.form.transport_id) {
                         return this.$message.error('El vehículo es requerido')
                     }
-                    this.form.driver = _.find(this.drivers, { 'id': this.form.driver_id });
-                    this.form.transport = _.find(this.transports, { 'id': this.form.transport_id });
+                    this.form.driver = _.head(this.selectedDrivers) || _.find(this.drivers, { 'id': this.form.driver_id });
+                    this.form.transport = _.head(this.selectedTransports) || _.find(this.transports, { 'id': this.form.transport_id });
 
                     if (this.form.driver.identity_document_type_id === '' || _.isNull(this.form.driver.identity_document_type_id)) {
                         return this.$message.error('El tipo de documento del conductor es requerido')
