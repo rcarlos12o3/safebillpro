@@ -48,9 +48,13 @@ trait SummaryTrait
         });
 
         $response = $fact->getResponse();
+        $status_code = isset($response['status_code']) && is_numeric($response['status_code'])
+            ? (int) $response['status_code']
+            : null;
 
         return [
-            'success' => ($response['status_code'] === 99) ? false : true,
+            // 99 = rechazado, 98 = en proceso / sin CDR: no reportar como éxito
+            'success' => !in_array($status_code, [98, 99], true),
             'message' => $response['description'],
         ];
     }

@@ -1120,14 +1120,20 @@ class Facturalo
             $newService = new NewProviderService($this->company);
             $response   = $newService->processDocument($this->document, $this->type);
 
+            // Sin ticket SUNAT no recibió el resumen: lanzar excepción para que la transacción
+            // se revierta y los comprobantes sigan en "Registrado" (no marcarlos como enviados).
+            if (empty($response['success']) || empty($response['ticket'])) {
+                $code    = $response['code'] ?? '-';
+                $message = $response['message'] ?? 'Sin respuesta';
+                throw new Exception("PSE NuevoProveedor - SUNAT no devolvió ticket para el resumen. Code: {$code}; Description: {$message}");
+            }
+
             $this->document->update([
                 'send_to_pse'           => true,
                 'response_send_cdr_pse' => $response, // setter del modelo hace json_encode
             ]);
 
-            if (!empty($response['ticket'])) {
-                $this->updateTicket($response['ticket']);
-            }
+            $this->updateTicket($response['ticket']);
 
             $this->updateState(self::SENT);
             if (in_array($this->document->summary_status_type_id, ['1', '2'])) {
@@ -1197,30 +1203,43 @@ class Facturalo
                 throw new Exception('PSE NuevoProveedor - No se encontró el ID del documento en el proveedor para consultar el CDR.');
             }
 
+            $ticket = $ticket ?: $this->document->ticket;
+            if (empty($ticket)) {
+                throw new Exception('El resumen no tiene ticket: SUNAT no lo recibió. Elimínelo y genere un nuevo resumen para reenviar los comprobantes.');
+            }
+
             $newService = new NewProviderService($this->company);
             $response   = $newService->querySummaryById((int) $providerDocId, $this->type, $ticket);
 
-            $cdrCode = $response['code'] ?? null;
+            // Comparación estricta: antes se usaba `== 0`, y null/'TIMEOUT' == 0 daba true
+            // (PHP 7), marcando como aceptado un resumen sin CDR.
+            $hasCdr  = !empty($response['success']) && isset($response['code']) && $response['code'] !== '';
+            $cdrCode = $hasCdr ? (string) $response['code'] : null;
+            $cdrInt  = $hasCdr && is_numeric($cdrCode) ? (int) $cdrCode : null;
 
-            if ($cdrCode == 0) {
+            $isAccepted = $cdrInt !== null && ($cdrInt === 0 || $cdrInt >= 4000); // 4000+ = observaciones
+            $isRejected = $cdrInt !== null && ($cdrInt === 99 || ($cdrInt >= 2000 && $cdrInt < 4000));
+
+            if ($isAccepted) {
                 if (in_array($this->document->summary_status_type_id, ['1', '2'])) {
                     $this->updateStateDocuments(self::ACCEPTED);
                 } else {
                     $this->updateStateDocuments(self::VOIDED);
                 }
                 $this->updateState(self::ACCEPTED);
-            } elseif ($cdrCode == 99) {
+            } elseif ($isRejected) {
                 $this->updateState(self::REJECTED);
                 $this->updateStateDocuments(self::REGISTERED);
             }
 
+            // Sin CDR (timeout / error del proveedor): no se cambia ningún estado.
             $this->response = [
                 'sent'        => true,
                 'code'        => $cdrCode,
-                'description' => 'PSE - ' . ($response['message'] ?? ''),
+                'description' => 'PSE - ' . ($response['message'] ?? 'Sin respuesta'),
                 'notes'       => [],
-                'is_accepted' => ($cdrCode == 0),
-                'status_code' => $cdrCode,
+                'is_accepted' => $isAccepted,
+                'status_code' => $isAccepted ? 0 : ($isRejected ? 99 : 98),
             ];
 
             $this->document->update([
@@ -1266,8 +1285,8 @@ class Facturalo
                 ]);
             } else {
                 $this->response = [
-                    'description' => $cdrResponse['description'],
-                    'status_code' => $cdrResponse['code'],
+                    'description' => 'PSE - CDR aún no disponible: ' . ($response['message'] ?? ''),
+                    'status_code' => $status_code,
                 ];
             }
         }
