@@ -116,6 +116,22 @@ class MassiveValidateSunatController extends Controller
                     if ($response['success']) {
                         $sunat_state_type_id = $response['data']['state_type_id'];
 
+                        // SUNAT indica que el comprobante NO EXISTE ('-1' es un código interno que no
+                        // existe en state_types). Si en el sistema figura como enviado/aceptado/observado
+                        // (p. ej. resumen diario sin ticket marcado como aceptado), se regresa a
+                        // "Registrado" (01) para poder reenviarlo a SUNAT.
+                        if ($sunat_state_type_id === '-1') {
+                            if (in_array($document->state_type_id, ['03', '05', '07', '13'], true)) {
+                                $previous_state = $document->state_type_id;
+                                $document->update(['state_type_id' => '01']);
+                                $total_updated++;
+                                \Log::info("Document not found in SUNAT, reverted: {$document->series}-{$document->number} from {$previous_state} to 01");
+                            }
+                            $total_documents++;
+                            usleep(200000);
+                            continue;
+                        }
+
                         // Solo actualizar si el estado es diferente
                         if ($sunat_state_type_id && $document->state_type_id !== $sunat_state_type_id) {
                             $document->update([
